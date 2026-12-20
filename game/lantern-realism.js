@@ -146,8 +146,8 @@
     }
   });
   if (typeof SUN !== "undefined") {
-    SUN.shadow.bias = -0.00035;
-    SUN.shadow.normalBias = 2.2;
+    SUN.shadow.bias = -0.00012;
+    SUN.shadow.normalBias = 3.4;
   }
   // A gentle photographic filter on the GL canvas only. The HUD
   // guard above keeps the gauges painted over it.
@@ -207,8 +207,10 @@
             golden * 0.6
           )
         );
-        SEA3.material.specular.copy(mixColor("#ff9a5a", "#ffe0b8", day));
-        SEA3.material.shininess = 150;
+        SEA3.material.specular
+          .copy(mixColor("#ff9a5a", "#ffe0b8", day))
+          .multiplyScalar(0.3);
+        SEA3.material.shininess = 42;
       }
       // Sun glow sprites: keep the halo, drop the white core wash.
       if (typeof SUNS !== "undefined") SUNS.material.opacity *= 0.72;
@@ -217,6 +219,334 @@
       /* renamed globals must never break the layer */
     }
     return { el, day, night, golden };
+  }
+
+  // ---------------------------------------------------------------
+  // 2b. SkyBrew-style surface fixes, found via the scene graph.
+  // The city buildings, painted city ground and sun-glitter plane
+  // live inside base-game IIFEs, so name-based lookups (CM, GR, GP)
+  // silently miss them — that is why the old facade repaint never
+  // landed and the windows stayed pale slabs. Walk SC3 instead and
+  // recognise each surface by geometry/material signature.
+  // ---------------------------------------------------------------
+  function paintFacade(mapTex, emissiveTex) {
+    // One texture tile covers 28 m x 14.4 m of wall (base UVs), so
+    // 10 bays x 5 floors gives ~2.8 m bays and ~2.9 m storeys:
+    // real window proportions instead of 4.7 m-wide glass slabs.
+    const cols = 10;
+    const rows = 5;
+    const W = 512;
+    const H = 256;
+    const lit = [];
+    let seed = 712367;
+    const rand = () => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
+    const img = mapTex.image;
+    img.width = W;
+    img.height = H;
+    const q = img.getContext("2d");
+    // Warm concrete with subtle per-floor banding and grime.
+    q.fillStyle = "#c9bda6";
+    q.fillRect(0, 0, W, H);
+    for (let i = 0; i < 900; i++) {
+      q.fillStyle = rand() > 0.5 ? "rgba(90,76,58,.05)" : "rgba(255,250,238,.05)";
+      q.fillRect(rand() * W, rand() * H, 3, 3);
+    }
+    const bw = W / cols;
+    const bh = H / rows;
+    for (let r = 0; r < rows; r++) {
+      // floor slab shadow + spandrel band under each storey
+      q.fillStyle = "rgba(74,62,46,.5)";
+      q.fillRect(0, (r + 1) * bh - 3, W, 3);
+      q.fillStyle = "rgba(255,248,232,.28)";
+      q.fillRect(0, r * bh, W, 2);
+      for (let c = 0; c < cols; c++) {
+        const x = c * bw;
+        const y = r * bh;
+        // vertical pier between bays
+        q.fillStyle = "rgba(96,82,64,.35)";
+        q.fillRect(x, y, 2, bh);
+        const wx = x + bw * 0.2;
+        const wy = y + bh * 0.16;
+        const ww = bw * 0.6;
+        const wh = bh * 0.58;
+        const roll = rand();
+        const isLit = roll > 0.78;
+        lit.push(isLit ? 0.45 + rand() * 0.55 : 0);
+        // frame + sill shadow
+        q.fillStyle = "#33383f";
+        q.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
+        q.fillStyle = "rgba(60,50,38,.45)";
+        q.fillRect(wx - 2, wy + wh + 2, ww + 4, 3);
+        // glass: varied blue-grey, a few warm lit, some blinds
+        const gr = q.createLinearGradient(0, wy, 0, wy + wh);
+        if (isLit) {
+          gr.addColorStop(0, "#ffd9a0");
+          gr.addColorStop(1, "#e8a860");
+        } else if (roll > 0.55) {
+          gr.addColorStop(0, "#93b4cc");
+          gr.addColorStop(1, "#4c6884");
+        } else if (roll > 0.3) {
+          gr.addColorStop(0, "#6d8aa6");
+          gr.addColorStop(1, "#33485e");
+        } else {
+          gr.addColorStop(0, "#54687e");
+          gr.addColorStop(1, "#26364a");
+        }
+        q.fillStyle = gr;
+        q.fillRect(wx, wy, ww, wh);
+        if (!isLit && roll < 0.42) {
+          // half-drawn blind
+          q.fillStyle = "rgba(232,224,204,.75)";
+          q.fillRect(wx, wy, ww, wh * (0.3 + rand() * 0.35));
+        }
+        // mullions + sky glint
+        q.fillStyle = "rgba(28,32,38,.85)";
+        q.fillRect(wx + ww / 2 - 1, wy, 2, wh);
+        q.fillRect(wx, wy + wh * 0.42, ww, 2);
+        q.fillStyle = "rgba(255,244,220,.35)";
+        q.fillRect(wx, wy, ww, 3);
+      }
+    }
+    mapTex.needsUpdate = true;
+    // Emissive twin, same grid: only the lit windows glow at night.
+    if (emissiveTex && emissiveTex.image) {
+      const eimg = emissiveTex.image;
+      eimg.width = W;
+      eimg.height = H;
+      const e = eimg.getContext("2d");
+      e.fillStyle = "#000";
+      e.fillRect(0, 0, W, H);
+      let k = 0;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++, k++) {
+          if (!lit[k]) continue;
+          const wx = c * bw + bw * 0.2;
+          const wy = r * bh + bh * 0.16;
+          e.fillStyle =
+            lit[k] > 0.75 ? "#ffd98a" : lit[k] > 0.6 ? "#ffb870" : "#c98a4e";
+          e.fillRect(wx, wy, bw * 0.6, bh * 0.58);
+          e.fillStyle = "rgba(0,0,0,.8)";
+          e.fillRect(wx + bw * 0.3 - 1, wy, 2, bh * 0.58);
+        }
+      }
+      emissiveTex.needsUpdate = true;
+    }
+  }
+
+  function paintHouseTexture() {
+    // Town houses were plain coloured boxes. A small stucco facade
+    // with framed windows, shutters and a door reads as housing
+    // from the air; instance colour still tints each house.
+    const c = document.createElement("canvas");
+    c.width = c.height = 256;
+    const q = c.getContext("2d");
+    q.fillStyle = "#e3d7c2";
+    q.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 500; i++) {
+      q.fillStyle = "rgba(100,84,62,.05)";
+      q.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+    }
+    const win = (x, y, w, h, warm) => {
+      q.fillStyle = "#4a4238";
+      q.fillRect(x - 3, y - 3, w + 6, h + 6);
+      const gr = q.createLinearGradient(0, y, 0, y + h);
+      gr.addColorStop(0, warm ? "#ffd9a0" : "#8fb0c8");
+      gr.addColorStop(1, warm ? "#e0a05c" : "#42586e");
+      q.fillStyle = gr;
+      q.fillRect(x, y, w, h);
+      q.fillStyle = "rgba(40,36,30,.85)";
+      q.fillRect(x + w / 2 - 1, y, 2, h);
+      q.fillRect(x, y + h / 2 - 1, w, 2);
+      q.fillStyle = "rgba(255,255,255,.8)";
+      q.fillRect(x - 5, y + h + 3, w + 10, 4);
+    };
+    win(28, 34, 44, 54, false);
+    win(106, 34, 44, 54, true);
+    win(184, 34, 44, 54, false);
+    win(28, 128, 44, 54, true);
+    win(184, 128, 44, 54, false);
+    // door with step
+    q.fillStyle = "#5e4632";
+    q.fillRect(108, 150, 40, 106);
+    q.fillStyle = "#ffd166";
+    q.fillRect(140, 204, 5, 5);
+    q.fillStyle = "rgba(70,58,44,.5)";
+    q.fillRect(100, 252, 56, 4);
+    const tex = new T.CanvasTexture(c);
+    tex.encoding = T.sRGBEncoding;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  function paintSeaTexture() {
+    // The old sea map was white stroke arcs tiled 340x; multiplied
+    // by the sea colour and bumped, they drew hard white lines in
+    // the sun path. Repaint as soft tonal patches with no strokes.
+    if (typeof SEA3 === "undefined") return;
+    const tex = SEA3.material.map;
+    if (!tex || !tex.image) return;
+    const img = tex.image;
+    img.width = img.height = 256;
+    const q = img.getContext("2d");
+    q.fillStyle = "#bccfcb";
+    q.fillRect(0, 0, 256, 256);
+    let seed = 99173;
+    const rand = () => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
+    for (let i = 0; i < 240; i++) {
+      const x = rand() * 256;
+      const y = rand() * 256;
+      const r = 14 + rand() * 42;
+      const gr = q.createRadialGradient(x, y, 0, x, y, r);
+      const tone = rand() > 0.5 ? "190,214,212" : "226,238,236";
+      gr.addColorStop(0, "rgba(" + tone + ",.35)");
+      gr.addColorStop(1, "rgba(" + tone + ",0)");
+      q.fillStyle = gr;
+      q.beginPath();
+      q.arc(x, y, r, 0, Math.PI * 2);
+      q.fill();
+    }
+    tex.repeat.set(150, 150);
+    tex.anisotropy = 8;
+    tex.needsUpdate = true;
+    SEA3.material.bumpScale = 0.1;
+    SEA3.material.shininess = 42;
+    SEA3.receiveShadow = true;
+    SEA3.castShadow = false;
+  }
+
+  function softenGlitterPlane(mesh) {
+    // 1800x20000 additive plane of white dashes: the "garis putih"
+    // in the sun reflection, drawn over land as well as sea.
+    // Narrow it, swap dashes for sparse round glints, lift it clear
+    // of the runway stack and let the base opacity cap (lo*.15)
+    // keep it a sheen instead of stripes.
+    const c = document.createElement("canvas");
+    c.width = 128;
+    c.height = 256;
+    const q = c.getContext("2d");
+    let seed = 424243;
+    const rand = () => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
+    for (let i = 0; i < 260; i++) {
+      const a = (rand() + rand() + rand()) / 3;
+      const x = 64 + (a - 0.5) * 112;
+      const y = rand() * 256;
+      const r = 1 + rand() * 2.6;
+      const gr = q.createRadialGradient(x, y, 0, x, y, r * 2.2);
+      gr.addColorStop(0, "rgba(255,240,214,.8)");
+      gr.addColorStop(1, "rgba(255,240,214,0)");
+      q.fillStyle = gr;
+      q.beginPath();
+      q.arc(x, y, r * 2.2, 0, Math.PI * 2);
+      q.fill();
+    }
+    const fade = q.createLinearGradient(0, 0, 128, 0);
+    fade.addColorStop(0, "rgba(0,0,0,1)");
+    fade.addColorStop(0.5, "rgba(0,0,0,0)");
+    fade.addColorStop(1, "rgba(0,0,0,1)");
+    q.globalCompositeOperation = "destination-out";
+    q.fillStyle = fade;
+    q.fillRect(0, 0, 128, 256);
+    const tex = new T.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = T.RepeatWrapping;
+    tex.repeat.set(1, 16);
+    mesh.material.map = tex;
+    mesh.material.needsUpdate = true;
+    mesh.scale.x = 0.42;
+    mesh.position.y = 1.1;
+    mesh.renderOrder = 4;
+  }
+
+  let cityMeshes = 0;
+  let groundLayers = 0;
+  let glitterSoftened = false;
+  try {
+    paintSeaTexture();
+    const houseTex = paintHouseTexture();
+    SC3.traverse((o) => {
+      if (!o.isMesh) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!m) return;
+      const par = (o.geometry && o.geometry.parameters) || {};
+      // City building shells: vertex-coloured, emissive window map.
+      if (m.emissiveMap && m.map && m.vertexColors) {
+        if (cityMeshes === 0) paintFacade(m.map, m.emissiveMap);
+        m.color.set("#ffffff");
+        m.map.anisotropy = 8;
+        m.map.encoding = T.sRGBEncoding;
+        if (m.emissiveMap) m.emissiveMap.encoding = T.sRGBEncoding;
+        o.castShadow = true;
+        o.receiveShadow = true;
+        cityMeshes++;
+        return;
+      }
+      // Sun glitter plane signature.
+      if (par.width === 1800 && par.height === 20000 && m.blending === T.AdditiveBlending) {
+        softenGlitterPlane(o);
+        glitterSoftened = true;
+        return;
+      }
+      // Flat ground stack: sea/town/city-map/pad/runway. These
+      // flickered (z-fighting + transparent sorting + castShadow
+      // acne). Separate by renderOrder + polygonOffset, write
+      // depth with alphaTest, receive but never cast shadows.
+      const flat =
+        o.geometry &&
+        o.geometry.type === "PlaneGeometry" &&
+        o.rotation.x < -1.4 &&
+        Math.abs(o.position.y) < 6 &&
+        (par.width || 0) > 100;
+      if (flat) {
+        o.castShadow = false;
+        o.receiveShadow = true;
+        m.polygonOffset = true;
+        if (par.width >= 80000) {
+          o.renderOrder = 0; // sea
+          m.polygonOffsetFactor = 2;
+          m.polygonOffsetUnits = 2;
+        } else if (par.width === 1000) {
+          o.renderOrder = 1; // painted town ground
+          m.alphaTest = 0.03;
+          m.depthWrite = true;
+          m.polygonOffsetFactor = 1;
+          m.polygonOffsetUnits = 1;
+        } else if (par.width > 1500) {
+          o.renderOrder = 1; // painted real-map city ground
+          m.alphaTest = 0.03;
+          m.depthWrite = true;
+          m.color.set("#8a7d68");
+          if (m.map) m.map.anisotropy = 8;
+          m.polygonOffsetFactor = 1;
+          m.polygonOffsetUnits = 1;
+        } else if (par.width === 240) {
+          o.renderOrder = 2; // airport pad
+          m.polygonOffsetFactor = -1;
+          m.polygonOffsetUnits = -1;
+        } else if (par.width === 116) {
+          o.renderOrder = 3; // runway
+          m.polygonOffsetFactor = -2;
+          m.polygonOffsetUnits = -2;
+          if (m.map) m.map.anisotropy = 8;
+        }
+        groundLayers++;
+        return;
+      }
+      // Instanced town houses: give the boxes the house facade.
+      if (o.isInstancedMesh && m.vertexColors && !m.map && o.count > 40) {
+        m.map = houseTex;
+        m.needsUpdate = true;
+      }
+    });
+  } catch (e) {
+    /* scene-graph fixes must never break the layer */
   }
 
   // ---------------------------------------------------------------
@@ -487,7 +817,7 @@
     sparkGeo,
     new T.PointsMaterial({
       color: 0xfff2d8,
-      size: 3.2,
+      size: 2.3,
       transparent: true,
       opacity: 0.5,
       depthWrite: false,
@@ -513,7 +843,7 @@
     }
     sparkGeo.attributes.position.needsUpdate = true;
     sparkles.material.opacity =
-      (0.28 + 0.3 * Math.sin(t * 2.3)) * (0.25 + day * 0.75);
+      (0.1 + 0.1 * Math.sin(t * 2.3)) * (0.25 + day * 0.75);
   }
 
   // ---------------------------------------------------------------
@@ -584,6 +914,9 @@
   // into the closure.
   window.__lanternRealism = {
     foamRings: foamLines.length,
+    cityMeshes,
+    groundLayers,
+    glitterSoftened,
     quality: () => lastQuality,
     hudZ: () => (hudCanvas ? getComputedStyle(hudCanvas).zIndex : null),
     glZ: () => (glCanvas ? getComputedStyle(glCanvas).zIndex : null),
