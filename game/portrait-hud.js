@@ -90,17 +90,31 @@
     if (S.mode !== "fly" && S.mode !== "pause") return; // title/done: overlay only
     scr((vw, vh) => {
       x.shadowColor = "rgba(4,12,24,.72)"; x.shadowBlur = 3; x.shadowOffsetY = 1;
-      const hdgDeg = Math.round(S.hdg * 180 / Math.PI) % 360;
-      // Compass below the stacked top bars.
+      const hdg = ((S.hdg * 180 / Math.PI) % 360 + 360) % 360;
+      const hdgDeg = Math.round(hdg) % 360;
+      // Compass below the stacked top bars. Labels sit at fixed bearings and
+      // slide by the true continuous heading offset, so cardinal letters
+      // stay visible across the whole window instead of only appearing when
+      // the rounded heading lands on an exact multiple of 15.
       const cw = Math.min(248, vw - 96), cx = vw / 2;
       glass(cx - cw / 2, 92, cw, 46, 14);
       x.textAlign = "center";
-      for (let d = -45; d <= 45; d += 15) {
-        const deg = (hdgDeg + d + 360) % 360, px = cx + d * (cw / 110);
-        x.fillStyle = deg % 90 === 0 ? "#ffd166" : "#d9ecf7";
-        x.font = deg % 90 === 0 ? "900 15px system-ui" : "700 11px system-ui";
-        x.fillText(deg === 0 ? "N" : deg === 90 ? "E" : deg === 180 ? "S" : deg === 270 ? "W" : String(deg), px, 114);
+      const CARD = { 0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW" };
+      x.save();
+      roundRect(cx - cw / 2, 92, cw, 46, 14); x.clip();
+      for (let deg = 0; deg < 360; deg += 15) {
+        const off = ((deg - hdg + 540) % 360) - 180;
+        if (Math.abs(off) > 62) continue;
+        const px = cx + off * (cw / 124), card = deg % 90 === 0, inter = deg % 45 === 0;
+        x.globalAlpha = clamp((62 - Math.abs(off)) / 10, 0, 1); // fade at the glass edge, no half-letters
+        x.strokeStyle = card ? "rgba(255,209,102,.85)" : "rgba(217,236,247,.45)";
+        x.lineWidth = card ? 2 : 1.2;
+        x.beginPath(); x.moveTo(px, 97); x.lineTo(px, card ? 104 : 101); x.stroke();
+        x.fillStyle = card ? "#ffd166" : inter ? "#ffe9b0" : "#d9ecf7";
+        x.font = card ? "900 15px system-ui" : inter ? "800 12px system-ui" : "700 11px system-ui";
+        x.fillText(CARD[deg] || String(deg), px, 117);
       }
+      x.restore();
       x.fillStyle = "#ffdf8e";
       x.beginPath(); x.moveTo(cx, 118); x.lineTo(cx - 6, 126); x.lineTo(cx + 6, 126); x.closePath(); x.fill();
       x.fillStyle = "#fff"; x.font = "900 13px system-ui";
