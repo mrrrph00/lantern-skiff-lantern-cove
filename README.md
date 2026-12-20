@@ -34,7 +34,6 @@ Open `game/index.html` in a desktop browser. No network, no build step
 ![Chase view over the archipelago](screenshots/2-chase-rings.jpg)
 ![Cockpit instruments](screenshots/3-cockpit.jpg)
 ![Runway approach](screenshots/4-runway.jpg)
-![Lantern burst over Tokyo](screenshots/5-ring-burst.jpg)
 
 ## Source
 

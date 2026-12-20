@@ -6,7 +6,9 @@
 // wildlife; chase and cockpit cameras. This entrypoint copies the
 // playable game and its screenshots into the output directory and writes
 // the judge's dossier with the vendored make.fun game library from the
-// competition kit, unchanged.
+// competition kit, unchanged. The realism layer in
+// game/lantern-realism.js owns the lighting rig, the thin shoreline
+// foam, the city detail and the HUD layer guard on quality switches.
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
