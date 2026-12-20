@@ -120,7 +120,7 @@
       x.fillStyle = "#fff"; x.font = "900 13px system-ui";
       x.fillText("HDG " + String(hdgDeg).padStart(3, "0") + "°", cx, 136);
       // Horizon, left edge under the top bars.
-      x.save(); x.translate(41, 224);
+      x.save(); x.translate(41, 254);
       x.beginPath(); x.arc(0, 0, 27, 0, TAU); x.clip();
       x.rotate(-S.bank); x.translate(0, S.pitch * 36);
       x.fillStyle = "#5fa8cf"; x.fillRect(-36, -46, 72, 46);
@@ -129,10 +129,10 @@
       x.beginPath(); x.moveTo(-36, 0); x.lineTo(36, 0); x.stroke();
       x.restore();
       x.strokeStyle = "#ffe3a1"; x.lineWidth = 2.5;
-      x.beginPath(); x.arc(41, 224, 27, 0, TAU); x.stroke();
+      x.beginPath(); x.arc(41, 254, 27, 0, TAU); x.stroke();
       x.strokeStyle = "#ffd166"; x.lineWidth = 4; x.lineCap = "round";
-      x.beginPath(); x.moveTo(24, 224); x.lineTo(36, 224); x.lineTo(41, 229);
-      x.lineTo(46, 224); x.lineTo(58, 224); x.stroke();
+      x.beginPath(); x.moveTo(24, 254); x.lineTo(36, 254); x.lineTo(41, 259);
+      x.lineTo(46, 254); x.lineTo(58, 254); x.stroke();
       // Score, right edge below the round buttons.
       glass(vw - 150, 398, 140, 62, 14);
       x.textAlign = "left";
@@ -150,13 +150,13 @@
         tapeP(vw - 86, vh - 372, "SPEED", S.spd, "kt", "#7ee2a8");
       }
       // Throttle, bottom-left above REM.
-      glass(10, vh - 148, 158, 36, 12);
+      glass(10, vh - 182, 158, 36, 12);
       x.fillStyle = "#fff3c4"; x.font = "800 12px system-ui"; x.textAlign = "left";
-      x.fillText("THR", 20, vh - 125);
-      x.fillStyle = "#26394d"; roundRect(56, vh - 136, 100, 13, 7); x.fill();
+      x.fillText("THR", 20, vh - 159);
+      x.fillStyle = "#26394d"; roundRect(56, vh - 170, 100, 13, 7); x.fill();
       const tg = x.createLinearGradient(56, 0, 156, 0);
       tg.addColorStop(0, "#b97a1e"); tg.addColorStop(.6, "#f2c14e"); tg.addColorStop(1, "#ffe9a8");
-      x.fillStyle = tg; roundRect(56, vh - 136, 100 * S.thr, 13, 7); x.fill();
+      x.fillStyle = tg; roundRect(56, vh - 170, 100 * S.thr, 13, 7); x.fill();
       // Mission banner, small, under the compass.
       if (S.msgT > 0) {
         const age = 3.2 - S.msgT, inn = easeOut(clamp(age / .35, 0, 1)), out = clamp(S.msgT / .4, 0, 1);
@@ -164,7 +164,7 @@
         x.translate(0, (1 - inn) * -16);
         let fs = 15; x.font = "900 " + fs + "px system-ui";
         while (x.measureText(S.msg).width > vw - 178 && fs > 10) { fs--; x.font = "900 " + fs + "px system-ui"; }
-        const w = Math.min(vw - 150, x.measureText(S.msg).width + 26);
+        const w = Math.min(vw - 176, x.measureText(S.msg).width + 26);
         const bcx = (vw - 66) / 2;
         glass(bcx - w / 2, 148, w, 36, 14);
         x.fillStyle = "#fff3c4"; x.textAlign = "center";

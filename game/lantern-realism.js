@@ -59,11 +59,100 @@
   // stays clean and night keeps readable silhouettes instead of
   // crushing to black.
   // ---------------------------------------------------------------
-  const skyFill = new T.DirectionalLight(0xbdd2f2, 0.22);
+  const skyFill = new T.DirectionalLight(0xbdd2f2, 0.1);
   skyFill.position.set(-4000, 6000, -3000);
   SC3.add(skyFill);
-  const groundBounce = new T.HemisphereLight(0xffe3c0, 0x2e4a52, 0.16);
+  const groundBounce = new T.HemisphereLight(0xffe3c0, 0x2e4a52, 0.07);
   SC3.add(groundBounce);
+
+  // SkyBrew-style grade, part 1: material albedos.
+  // The washed-out look was not one bad light; it was near-white
+  // albedos (facade texture #f2efe8, pale ground canvas, white
+  // instanced houses) lit by hemisphere + ambient + two fills.
+  // SkyBrew reads "real" because its concrete, asphalt and sea sit
+  // in the mid-tones and the warm sun does the modelling. Pull the
+  // big surfaces down into that range once; per-frame light levels
+  // are handled in updateLighting below.
+  function tintMaterial(mat, hex) {
+    if (mat && mat.color) mat.color.set(hex);
+  }
+  try {
+    // Real-map city: warm concrete tint over the window texture, so
+    // facades read as sunlit stone and the glass goes blue-grey.
+    if (typeof CM !== "undefined") tintMaterial(CM, "#a08b72");
+    // Painted ground map (roads, parks, blocks): deepen the whole
+    // canvas so asphalt and grass separate from the sand.
+    if (typeof GR !== "undefined") tintMaterial(GR.material, "#7e7460");
+    if (typeof TOWN !== "undefined") tintMaterial(TOWN.material, "#8a7a62");
+    if (typeof PAD !== "undefined") tintMaterial(PAD.material, "#7d7a72");
+    if (typeof RWY !== "undefined") tintMaterial(RWY.material, "#b8b4ac");
+    // Instanced town houses and their roofs.
+    if (typeof BI !== "undefined") tintMaterial(BI.material, "#a98a6e");
+    if (typeof RI !== "undefined") tintMaterial(RI.material, "#9a7a68");
+    // Sky dome: take the milk out of the gradient.
+    if (typeof DOME !== "undefined")
+      DOME.material.color.setRGB(0.8, 0.66, 0.62);
+    // Facade texture repaint: darker blue-grey glass with mullions
+    // and floor slabs, the pixel detail that makes an extruded
+    // footprint read as a real building in SkyBrew. The base
+    // texture was near-white with pale windows.
+    if (typeof WD !== "undefined" && WD.image && WD.image.getContext) {
+      const q = WD.image.getContext("2d");
+      q.fillStyle = "#cfc2ae";
+      q.fillRect(0, 0, 256, 256);
+      for (let r = 0; r < 8; r++) {
+        // floor slab shadow line
+        q.fillStyle = "rgba(70,58,44,.55)";
+        q.fillRect(0, r * 32 + 30, 256, 2);
+        for (let c = 0; c < 6; c++) {
+          const x = c * 42 + 7;
+          const y = r * 32 + 6;
+          const v = ((r * 7 + c * 13) % 5) / 5;
+          const gr = q.createLinearGradient(0, y, 0, y + 20);
+          gr.addColorStop(0, v > 0.6 ? "#8fb0c8" : "#5d7d99");
+          gr.addColorStop(1, v > 0.6 ? "#4e6d88" : "#33485e");
+          q.fillStyle = "#2e3238";
+          q.fillRect(x - 2, y - 2, 32, 24);
+          q.fillStyle = gr;
+          q.fillRect(x, y, 28, 20);
+          // mullion cross + sky glint
+          q.fillStyle = "rgba(30,34,40,.8)";
+          q.fillRect(x + 13, y, 2, 20);
+          q.fillRect(x, y + 9, 28, 2);
+          q.fillStyle = "rgba(255,240,210,.4)";
+          q.fillRect(x, y, 28, 4);
+        }
+      }
+      WD.needsUpdate = true;
+    }
+  } catch (e) {
+    /* a renamed base-game global must never break the layer */
+  }
+  // Dim the flat ambient the base game adds; it lifts every shadow
+  // face to the same value and kills modelling.
+  SC3.traverse((o) => {
+    if (o.isAmbientLight) o.intensity = 0.05;
+    // Real shadows at every quality above low: buildings, houses
+    // and trees cast; ground planes receive. The shadow camera
+    // already follows the plane in the base game.
+    if (o.isMesh && o.material && !o.material.isMeshBasicMaterial) {
+      const big =
+        o.geometry &&
+        o.geometry.boundingSphere !== null &&
+        o.geometry.type !== "PlaneGeometry";
+      if (big && !o.material.transparent) o.castShadow = true;
+      if (o.geometry && o.geometry.type === "PlaneGeometry")
+        o.receiveShadow = true;
+    }
+  });
+  if (typeof SUN !== "undefined") {
+    SUN.shadow.bias = -0.00035;
+    SUN.shadow.normalBias = 2.2;
+  }
+  // A gentle photographic filter on the GL canvas only. The HUD
+  // guard above keeps the gauges painted over it.
+  if (glCanvas)
+    glCanvas.style.filter = "saturate(1.22) contrast(1.1) brightness(0.94)";
 
   function hourOfDay() {
     return window.V2 && typeof V2.hour === "number" ? V2.hour : 6.4;
@@ -76,17 +165,56 @@
     const day = clamp01(el * 2.2 + 0.15);
     const night = clamp01(-el * 3 + 0.25);
     const golden = clamp01(1 - Math.abs(el) * 2.4) * (el > -0.25 ? 1 : 0);
-    // Exposure: slightly lifted at dawn/dusk, neutral at noon,
-    // pulled down at night so lit windows carry the scene.
-    R3.toneMappingExposure = 1.02 + golden * 0.14 - night * 0.16;
-    skyFill.intensity = 0.1 + day * 0.18;
+    // Exposure: SkyBrew sits a stop under the old Lantern Cove
+    // grade. ACES at ~0.85 keeps the sun warm without blowing the
+    // ground and facades to white; night drops further so the lit
+    // windows carry the scene.
+    R3.toneMappingExposure = 0.79 + golden * 0.05 - night * 0.1;
+    skyFill.intensity = 0.04 + day * 0.08;
     skyFill.color.copy(mixColor("#5a6aa8", "#cfe0ff", day));
-    groundBounce.intensity = 0.08 + day * 0.12 + golden * 0.08;
+    groundBounce.intensity = 0.03 + day * 0.05 + golden * 0.04;
     groundBounce.color.copy(mixColor("#8a6a8a", "#ffe3c0", golden));
     groundBounce.groundColor.copy(mixColor("#1c2a3a", "#3a5a5e", day));
-    // Keep the hemisphere ground tint in step with the sea below.
+    // One warm key light, weak fill: that ratio is what makes
+    // SkyBrew shadows read. The base game resets SUN/HEM every
+    // frame before this layer runs, so scaling here is stable.
+    if (typeof SUN !== "undefined") {
+      SUN.intensity *= 0.94;
+      SUN.color.lerp(mixColor("#ff8a4a", "#ffd9a8", day), 0.55);
+    }
     if (typeof HEM !== "undefined") {
-      HEM.groundColor.copy(mixColor("#24384a", "#5a6a5e", day));
+      HEM.intensity *= 0.55;
+      HEM.color.lerp(mixColor("#7a86c8", "#bcd4f2", day), 0.5);
+      HEM.groundColor.copy(mixColor("#1e3038", "#44584c", day));
+    }
+    // Fog: deeper and later. Pale fog starting at 2.5 km was
+    // bleaching the whole mid-ground; golden haze should only
+    // soften the horizon, like SkyBrew's sunset air.
+    if (SC3.fog) {
+      const fogTone = mixColor("#c97a5e", "#8fb0cc", day).lerp(
+        mixColor("#2a2a55", "#c97a5e", golden),
+        golden * 0.7
+      );
+      SC3.fog.color.lerp(fogTone, 0.75);
+      if (SC3.fog.near < 3600) SC3.fog.near = 3600;
+    }
+    // Sea: deep teal with a warm specular path, not pale cyan.
+    try {
+      if (typeof SEA3 !== "undefined") {
+        SEA3.material.color.copy(
+          mixColor("#0d3d56", "#146b7d", day).lerp(
+            mixColor("#0d3d56", "#1a7d8a", golden),
+            golden * 0.6
+          )
+        );
+        SEA3.material.specular.copy(mixColor("#ff9a5a", "#ffe0b8", day));
+        SEA3.material.shininess = 150;
+      }
+      // Sun glow sprites: keep the halo, drop the white core wash.
+      if (typeof SUNS !== "undefined") SUNS.material.opacity *= 0.72;
+      if (typeof SUNC !== "undefined") SUNC.material.opacity *= 0.8;
+    } catch (e) {
+      /* renamed globals must never break the layer */
     }
     return { el, day, night, golden };
   }
@@ -398,9 +526,9 @@
   grade.id = "lantern-grade";
   grade.style.cssText =
     "position:fixed;inset:0;pointer-events:none;z-index:1;" +
-    "background:radial-gradient(115% 90% at 50% 42%,transparent 62%," +
-    "rgba(24,16,48,.20) 100%),linear-gradient(180deg," +
-    "rgba(255,190,120,.05),transparent 34%,rgba(20,60,90,.06));";
+    "background:radial-gradient(115% 90% at 50% 42%,transparent 58%," +
+    "rgba(20,14,44,.34) 100%),linear-gradient(180deg," +
+    "rgba(255,170,100,.08),transparent 34%,rgba(14,54,84,.12));";
   document.body.appendChild(grade);
 
   function updateGrade(golden, night) {
